@@ -9,28 +9,48 @@ class Server:
 
 
     def start(self):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) #UDP protocol
-        try:
-            sock.bind(self.address)
-        except OSError as e:
-            sock.close()
-            print(f"Can not bind to {self.address[0]}:{self.address[1]} | Error: {e}")
+        if self.running:
+            print("Server is already running.")
             return False
-        self.sock = sock
-        self.running = True
-        print("Server started successfully.")
-        return True
+        else:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) #UDP protocol
+            try:
+                sock.bind(self.address)
+            except OSError as e:
+                sock.close()
+                print(f"Can not bind to {self.address[0]}:{self.address[1]} | Error: {e}")
+                return False
+            self.sock = sock
+            self.running = True
+            print("Server started successfully.")
+            return True
+
+
+    def stop(self):
+        if not self.running:
+            print("Server is not running.")
+            return False
+        else:
+            self.sock.close()
+            self.sock = None
+            self.running = False
+            print("Server stopped successfully.")
+            return True
+
 
 
 
 def main():
     server = Server()
 
-    print("List of commands:\n"
-          "\t(1) Turn on the server\n"
-          "\t(2) Set ip and port of the server\n")
-
     while True:
+        print(f"Server address: {server.address[0]}:{server.address[1]} | "
+              f"Server is {"ON" if server.running else "OFF"}")
+
+        print("List of commands:\n"
+              "\t(1) Turn on the server\n"
+              "\t(2) Turn off the server\n"
+              "\t(3) Set ip and port of the server\n")
 
         try:
             op = int(input("Enter command (1-2): "))
@@ -39,13 +59,12 @@ def main():
             continue
 
         if op == 1:
-
-            if server.running:
-                print("Server is already running.")
-            else:
-                server.start()
+            server.start()
 
         elif op == 2:
+            server.stop()
+
+        elif op == 3:
             if server.running:
                 print("You have to turn off the server before assigning new address.")
             else:
