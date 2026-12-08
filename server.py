@@ -1,4 +1,7 @@
 import socket
+import threading
+
+
 #TODO: Add listening (receiving) of information to this server
 
 class Server:
@@ -22,6 +25,7 @@ class Server:
                 return False
             self.sock = sock
             self.running = True
+            threading.Thread(target=self.receive_loop, daemon=True).start()
             print("Server started successfully.")
             return True
 
@@ -37,6 +41,17 @@ class Server:
             print("Server stopped successfully.")
             return True
 
+
+    def receive_loop(self):
+        while self.running:
+            try:
+                data, addr = self.sock.recvfrom(1024)
+            except ConnectionResetError: # Needed to work correctly on Windows
+                continue
+            except OSError:
+                break
+            if data:
+                print(f"Received {data.decode()}")
 
 
 
