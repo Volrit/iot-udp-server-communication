@@ -1,7 +1,9 @@
 import json
 import socket
 import threading
+import random
 from time import sleep
+from protocol import *
 
 import validation
 
@@ -24,10 +26,18 @@ class Sensor:
         while True:
             message = {"sensor_type": self.sensor_type,
                    "sensor_id": self.sensor_id,
-                   "data": "hello world"}
+                   "data": self.generate_data()}
             json_msg = json.dumps(message)
             self.socket.sendto(json_msg.encode(), self.server)
             sleep(5)
+    def generate_data(self):
+        values = {}
+        for name, (var_type, low, high) in SENSORS[self.sensor_type].items():
+                if var_type == "int":
+                    values[name] = random.randint(low, high)
+                else:
+                    values[name] = round(random.uniform(low, high), 2)
+        return values
 
 class Tester:
     server_addr = ("0.0.0.0", 9999)
@@ -71,7 +81,13 @@ def main():
             tester.server_addr = (ip, port)
 
         elif op == 2:
-            sensor_type = input("Enter sensor type: ")
+            sensor_types = tuple(SENSORS.keys())
+            while True:
+                sensor_type = input(f"Enter sensor type ({', '.join(sensor_types)}): ")
+                if sensor_type in sensor_types:
+                    break
+                print("Incorrect input. Please enter a valid sensor type.")
+
             sensor_id = input("Enter sensor id: ")
 
             sensor = Sensor(sensor_type, sensor_id, tester.server_addr)
