@@ -69,7 +69,7 @@ def main():
               "\t(3) Set ip and port of the server\n")
 
         try:
-            op = int(input("Enter command (1-2): "))
+            op = int(input("Enter command (1-3): "))
         except ValueError:
             print("Incorrect input. Please enter a number.")
             continue
@@ -81,9 +81,6 @@ def main():
             server.stop()
 
         elif op == 3:
-            ip = "0.0.0.0"
-            port = 9999  # Placeholders
-
             if server.running:
                 print("You have to turn off the server before assigning new address.")
                 continue
@@ -95,6 +92,7 @@ def main():
                 else:
                     print("Incorrect input. Please enter a valid ip address.")
             while True:
+                port = 0
                 try:
                     port = int(input("Enter port number: "))
                 except ValueError:

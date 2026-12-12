@@ -1,11 +1,37 @@
+import json
 import socket
+import threading
+from time import sleep
 
 import validation
 
+class Sensor:
+    def __init__(self, sensor_type, sensor_id, server):
+        self.sensor_type = sensor_type
+        self.sensor_id = sensor_id
+        self.server = server
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sending = True # True by default
+
+    def sending_loop(self):
+        while self.sending:
+            try:
+                self.send_data()
+            except OSError:
+                continue
+
+    def send_data(self):
+        while True:
+            message = {"sensor_type": self.sensor_type,
+                   "sensor_id": self.sensor_id,
+                   "data": "hello world"}
+            json_msg = json.dumps(message)
+            self.socket.sendto(json_msg.encode(), self.server)
+            sleep(5)
 
 class Tester:
     server_addr = ("0.0.0.0", 9999)
-    socket = None
+    sensors = []
 
 def main():
     tester = Tester()
@@ -13,7 +39,7 @@ def main():
         print(f"Address of the server: {tester.server_addr[0]}:{tester.server_addr[1]}")
         print("List of commands:\n",
               "\t(1) Set ip and port of the server\n",
-              "\t(2) Send message to server (test)\n")
+              "\t(2) Register one sensor\n")
 
         try:
             op = int(input("Enter command (1-2): "))
@@ -22,8 +48,6 @@ def main():
             continue
 
         if op == 1:
-            ip = "0.0.0.0"
-            port = 9999 # Placeholders
 
             while True:
                 ip = input("Enter server ip address: ")
@@ -32,6 +56,7 @@ def main():
                 else:
                     print("Incorrect input. Please enter a valid ip address.")
             while True:
+                port = 0 # Placeholder (never true)
                 try:
                     port = int(input("Enter server port number: "))
                 except ValueError:
@@ -42,17 +67,16 @@ def main():
                     break
                 else:
                     print("Incorrect input. Please enter a valid port number.")
-
+                    continue
             tester.server_addr = (ip, port)
-            tester.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
         elif op == 2:
-            if not tester.socket:
-                print("No socket available. Please connect first.")
-                return
-            message = input("Enter message: ")
-            message = message.encode()
-            tester.socket.sendto(message, tester.server_addr)
+            sensor_type = input("Enter sensor type: ")
+            sensor_id = input("Enter sensor id: ")
+
+            sensor = Sensor(sensor_type, sensor_id, tester.server_addr)
+            tester.sensors.append(sensor)
+            threading.Thread(target=sensor.sending_loop).start()
 
 if __name__ == '__main__':
     main()
