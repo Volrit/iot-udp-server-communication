@@ -1,6 +1,7 @@
 import socket
 import threading
 
+import validation
 
 #TODO: Add listening (receiving) of information to this server
 
@@ -80,16 +81,32 @@ def main():
             server.stop()
 
         elif op == 3:
+            ip = "0.0.0.0"
+            port = 9999  # Placeholders
+
             if server.running:
                 print("You have to turn off the server before assigning new address.")
-            else:
-                ip = input("Enter ip address: ")
-                # TODO: Check if ip is in valid format.
-                port = int(input("Enter port number: "))
-                # TODO: Check if port in valid
+                continue
 
-                server.address = (ip, port)
-                print(f"Server ip and port has been changed successfully. New address: {server.address[0]}:{server.address[1]}")
+            while True:
+                ip = input("Enter ip address: ")
+                if validation.is_ip_valid(ip):
+                    break
+                else:
+                    print("Incorrect input. Please enter a valid ip address.")
+            while True:
+                try:
+                    port = int(input("Enter port number: "))
+                except ValueError:
+                    print("Port must be a number! Try again.")
+                    continue
+
+                if validation.is_port_valid(port) and validation.is_port_free(ip, port):
+                    break
+                else:
+                    print("Incorrect input. Please enter a valid port number.")
+            server.address = (ip, port)
+            print(f"Server ip and port has been changed successfully. New address: {server.address[0]}:{server.address[1]}")
 
 if __name__ == '__main__':
     main()

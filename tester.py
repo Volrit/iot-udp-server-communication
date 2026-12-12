@@ -1,5 +1,7 @@
 import socket
 
+import validation
+
 
 class Tester:
     server_addr = ("0.0.0.0", 9999)
@@ -20,10 +22,26 @@ def main():
             continue
 
         if op == 1:
-            ip = input("Enter server ip address: ")
-            # TODO: Check if ip is in valid format.
-            port = int(input("Enter server port number: "))
-            # TODO: Check if port in valid
+            ip = "0.0.0.0"
+            port = 9999 # Placeholders
+
+            while True:
+                ip = input("Enter server ip address: ")
+                if validation.is_ip_valid(ip):
+                    break
+                else:
+                    print("Incorrect input. Please enter a valid ip address.")
+            while True:
+                try:
+                    port = int(input("Enter server port number: "))
+                except ValueError:
+                    print("Port must be a number! Try again.")
+                    continue
+
+                if validation.is_port_valid(port):
+                    break
+                else:
+                    print("Incorrect input. Please enter a valid port number.")
 
             tester.server_addr = (ip, port)
             tester.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
