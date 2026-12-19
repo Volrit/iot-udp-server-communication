@@ -1,9 +1,10 @@
 import socket
 import threading
 
-import validation
+from PySide6.QtWidgets import QApplication
 
-#TODO: Add listening (receiving) of information to this server
+import validation
+from terminal import Terminal
 
 class Server:
     def __init__(self):
@@ -11,36 +12,32 @@ class Server:
         self.running = False  # Server must be turned on manually (DO NOT CHANGE)
         self.address = ("0.0.0.0", 9999) # ip and port
 
+        self.state = "idle"
+        self.pending_ip = None
 
     def start(self):
         if self.running:
-            print("Server is already running.")
-            return False
+            return "Server is already running."
         else:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) #UDP protocol
             try:
                 sock.bind(self.address)
             except OSError as e:
                 sock.close()
-                print(f"Can not bind to {self.address[0]}:{self.address[1]} | Error: {e}")
-                return False
+                return f"Can not bind to {self.address[0]}:{self.address[1]} | Error: {e}"
             self.sock = sock
             self.running = True
             threading.Thread(target=self.receive_loop, daemon=True).start()
-            print("Server started successfully.")
-            return True
-
+            return "Server started successfully."
 
     def stop(self):
         if not self.running:
-            print("Server is not running.")
-            return False
+            return "Server is not running."
         else:
             self.sock.close()
             self.sock = None
             self.running = False
-            print("Server stopped successfully.")
-            return True
+            return "Server stopped successfully."
 
 
     def receive_loop(self):
@@ -54,57 +51,55 @@ class Server:
             if data:
                 print(f"Received {data.decode()}")
 
+    def handle_command(self, command):
+
+        if command == "configure" and self.state == "idle":
+            if self.running:
+                return "Stop the server before changing its configuration."
+
+            self.state = "waiting_for_ip"
+            return "Enter an IP address:"
+
+        elif self.state == "waiting_for_ip":
+            if not validation.is_ip_valid(command):
+                return "Invalid IP address. Please try again:"
+
+            self.pending_ip = command
+            self.state = "waiting_for_port"
+            return "Enter a port number:"
+
+        elif self.state == "waiting_for_port":
+            try:
+                port = int(command)
+            except ValueError:
+                return "Invalid input. Port must be a number! Try again:"
+
+            if not validation.is_port_valid(port):
+                return "Invalid port number. Please try again:"
+
+            if not validation.is_port_free(self.pending_ip, port):
+                return "Address unavailable. Enter another port:"
+            self.address = (self.pending_ip, port)
+            self.state = "idle"
+            self.pending_ip = None
+            return (f"Configuration updated successfully.\n"
+                    f"Address: {self.address[0]}:{self.address[1]}")
+
+        elif command == "start":
+            return self.start()
+
+        elif command == "stop":
+            return self.stop()
+
+        return "Invalid command."
 
 
 def main():
+    app = QApplication([])
     server = Server()
-
-    while True:
-        print(f"Server address: {server.address[0]}:{server.address[1]} | "
-              f"Server is {"ON" if server.running else "OFF"}")
-
-        print("List of commands:\n"
-              "\t(1) Turn on the server\n"
-              "\t(2) Turn off the server\n"
-              "\t(3) Set ip and port of the server\n")
-
-        try:
-            op = int(input("Enter command (1-3): "))
-        except ValueError:
-            print("Incorrect input. Please enter a number.")
-            continue
-
-        if op == 1:
-            server.start()
-
-        elif op == 2:
-            server.stop()
-
-        elif op == 3:
-            if server.running:
-                print("You have to turn off the server before assigning new address.")
-                continue
-
-            while True:
-                ip = input("Enter ip address: ")
-                if validation.is_ip_valid(ip):
-                    break
-                else:
-                    print("Incorrect input. Please enter a valid ip address.")
-            while True:
-                port = 0
-                try:
-                    port = int(input("Enter port number: "))
-                except ValueError:
-                    print("Port must be a number! Try again.")
-                    continue
-
-                if validation.is_port_valid(port) and validation.is_port_free(ip, port):
-                    break
-                else:
-                    print("Incorrect input. Please enter a valid port number.")
-            server.address = (ip, port)
-            print(f"Server ip and port has been changed successfully. New address: {server.address[0]}:{server.address[1]}")
+    terminal = Terminal(server, "Server terminal")
+    terminal.show()
+    app.exec()
 
 if __name__ == '__main__':
     main()
