@@ -93,11 +93,17 @@ class Server:
 
         return "Invalid command."
 
+    def get_status(self):
+        return [
+            f"Server status: {"Online" if self.running else "Offline"}",
+            f"Server address: {self.address[0]}:{self.address[1]}",
+            f"Console logging: OFF" # future implementation
+        ]
 
 def main():
     app = QApplication([])
     server = Server()
-    terminal = Terminal(server, "Server terminal")
+    terminal = Terminal(server, "SERVER")
     terminal.show()
     app.exec()
 

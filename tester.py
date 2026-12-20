@@ -3,9 +3,14 @@ import socket
 import threading
 import random
 from time import sleep
+
+from PySide6.QtWidgets import QApplication
+
 from protocol import *
 
 import validation
+from terminal import Terminal
+
 
 class Sensor:
     def __init__(self, sensor_type, sensor_id, server):
@@ -30,6 +35,7 @@ class Sensor:
             json_msg = json.dumps(message)
             self.socket.sendto(json_msg.encode(), self.server)
             sleep(5)
+
     def generate_data(self):
         values = {}
         for name, (var_type, low, high) in SENSORS[self.sensor_type].items():
@@ -43,56 +49,86 @@ class Tester:
     server_addr = ("0.0.0.0", 9999)
     sensors = []
 
+    def __init__(self):
+        self.state = "idle"
+        self.pending_ip = None
+        self.pending_sensor_type = None
+
+    def handle_command(self, command):
+
+        if command == "configure" and self.state == "idle":
+            self.state = "waiting_for_ip"
+            return "Enter an IP address:"
+
+        elif self.state == "waiting_for_ip":
+            if not validation.is_ip_valid(command):
+                return "Invalid IP address. Please try again:"
+
+            self.pending_ip = command
+            self.state = "waiting_for_port"
+            return "Enter a port number:"
+
+        elif self.state == "waiting_for_port":
+            try:
+                port = int(command)
+            except ValueError:
+                return "Invalid input. Port must be a number! Try again:"
+
+            if not validation.is_port_valid(port):
+                return "Invalid port number. Please try again:"
+
+            if not validation.is_port_free(self.pending_ip, port):
+                return "Address unavailable. Enter another port:"
+            self.server_addr = (self.pending_ip, port)
+            self.state = "idle"
+            self.pending_ip = None
+            return (f"Configuration updated successfully.\n"
+                    f"Address: {self.server_addr[0]}:{self.server_addr[1]}")
+
+        elif command == "reg_one" and self.state == "idle":
+            self.state = "waiting_for_sensor_type"
+            return f"Enter sensor type ({', '.join(SENSORS)}):"
+
+        elif self.state == "waiting_for_sensor_type":
+            if command not in SENSORS:
+                return "Incorrect input. Please enter a valid sensor type."
+
+            self.pending_sensor_type = command
+            self.state = "waiting_for_sensor_id"
+            return "Enter sensor id:"
+
+        elif self.state == "waiting_for_sensor_id":
+
+            sensor = Sensor(self.pending_sensor_type, command, self.server_addr)
+            self.sensors.append(sensor)
+            threading.Thread(target=sensor.sending_loop, daemon=True).start()
+
+            self.state = "idle"
+            self.pending_sensor_type = None
+
+            return (
+                f"Sensor registered successfully.\n"
+                f"Type: {sensor.sensor_type}\n"
+                f"ID: {sensor.sensor_id}\n"
+                f"Destination: {sensor.server[0]}:{sensor.server[1]}"
+            )
+
+        return "Invalid command."
+
+
+    def get_status(self):
+        return [
+            f"Connected server: {self.server_addr[0]}:{self.server_addr[1]}",
+            f"Console logging: OFF", # future implementation
+            f"Registered sensors: {len(self.sensors)}"
+        ]
+
 def main():
+    app = QApplication([])
     tester = Tester()
-    while True:
-        print(f"Address of the server: {tester.server_addr[0]}:{tester.server_addr[1]}")
-        print("List of commands:\n",
-              "\t(1) Set ip and port of the server\n",
-              "\t(2) Register one sensor\n")
-
-        try:
-            op = int(input("Enter command (1-2): "))
-        except ValueError:
-            print("Incorrect input. Please enter a number.")
-            continue
-
-        if op == 1:
-
-            while True:
-                ip = input("Enter server ip address: ")
-                if validation.is_ip_valid(ip):
-                    break
-                else:
-                    print("Incorrect input. Please enter a valid ip address.")
-            while True:
-                port = 0 # Placeholder (never true)
-                try:
-                    port = int(input("Enter server port number: "))
-                except ValueError:
-                    print("Port must be a number! Try again.")
-                    continue
-
-                if validation.is_port_valid(port):
-                    break
-                else:
-                    print("Incorrect input. Please enter a valid port number.")
-                    continue
-            tester.server_addr = (ip, port)
-
-        elif op == 2:
-            sensor_types = tuple(SENSORS.keys())
-            while True:
-                sensor_type = input(f"Enter sensor type ({', '.join(sensor_types)}): ")
-                if sensor_type in sensor_types:
-                    break
-                print("Incorrect input. Please enter a valid sensor type.")
-
-            sensor_id = input("Enter sensor id: ")
-
-            sensor = Sensor(sensor_type, sensor_id, tester.server_addr)
-            tester.sensors.append(sensor)
-            threading.Thread(target=sensor.sending_loop).start()
+    terminal = Terminal(tester, "TESTER")
+    terminal.show()
+    app.exec()
 
 if __name__ == '__main__':
     main()
