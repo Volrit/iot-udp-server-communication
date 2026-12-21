@@ -6,6 +6,7 @@ from time import sleep
 
 from PySide6.QtWidgets import QApplication
 
+from logger import *
 from protocol import *
 
 import validation
@@ -13,7 +14,9 @@ from terminal import Terminal
 
 
 class Sensor:
-    def __init__(self, sensor_type, sensor_id, server):
+    def __init__(self, sensor_type, sensor_id, server, log):
+        self.log = log
+        self.src = f"TESTER:{sensor_type}:{sensor_id}"
         self.sensor_type = sensor_type
         self.sensor_id = sensor_id
         self.server = server
@@ -36,21 +39,29 @@ class Sensor:
 
         try:
             self.socket.sendto(json_msg.encode(), self.server)
+            self.log.log("MESSAGE", "INFO", self.src, f"SENT {json_msg}")
             raw, addr = self.socket.recvfrom(4096)
             reply = json.loads(raw.decode())
-            print(reply)
         except (OSError, ValueError) as e:
+            self.log.log("SYSTEM", "DEBUG", self.src, f"REGISTER_FAILED {e}")
             self.socket.close()
-            return f"Registration failed: {e}"
+            self.socket = None
+            return f"Sensor registration failed: {e}"
+
+        self.log.log("MESSAGE", "INFO", self.src,
+                        f"RECV {json.dumps(reply)} from {addr[0]}:{addr[1]}")
 
         if reply["type"] != REGISTER_ACK:
+            self.log.log("SYSTEM", "DEBUG", self.src, "REGISTER_FAILED Unexpected reply")
             self.socket.close()
+            self.socket = None
             return "Registration failed. Unexpected reply."
 
         self.token = reply["token"]
         self.registered = True
         self.thread = threading.Thread(target=self.sending_loop, daemon=True)
         self.thread.start()
+        self.log.log("SYSTEM", "DEBUG", self.src, f"REGISTER_OK token={self.token}")
         return "Registration successful."
 
     def sending_loop(self):
@@ -59,14 +70,15 @@ class Sensor:
                 self.send_data()
             except OSError:
                 continue
+            sleep(10)
 
     def send_data(self):
-        while True:
             message = {"type": DATA, "token": self.token, "sensor_type": self.sensor_type,
                         "sensor_id": self.sensor_id, "data": self.generate_data()}
             json_msg = json.dumps(message)
             self.socket.sendto(json_msg.encode(), self.server)
-            sleep(5)
+            self.log.log("MESSAGE", "INFO", self.src,
+                            f"SENT {json.dumps(message)}")
 
     def generate_data(self):
         values = {}
@@ -81,10 +93,11 @@ class Tester:
     server_addr = ("0.0.0.0", 9999)
     sensors = []
 
-    def __init__(self):
+    def __init__(self, log):
         self.state = "idle"
         self.pending_ip = None
         self.pending_sensor_type = None
+        self.log = log
 
     def handle_command(self, command):
 
@@ -132,7 +145,7 @@ class Tester:
         elif self.state == "waiting_for_sensor_id":
             pending_sensor_id = command
 
-            sensor = Sensor(self.pending_sensor_type, pending_sensor_id, self.server_addr)
+            sensor = Sensor(self.pending_sensor_type, pending_sensor_id, self.server_addr, self.log)
             reg_result = sensor.register()
             if sensor.registered:
                 self.sensors.append(sensor)
@@ -152,7 +165,8 @@ class Tester:
 
 def main():
     app = QApplication([])
-    tester = Tester()
+    log = Logger("./tester.log")
+    tester = Tester(log)
     terminal = Terminal(tester, "TESTER")
     terminal.show()
     app.exec()

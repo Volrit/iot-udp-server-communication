@@ -2,6 +2,8 @@ import json
 import secrets
 import socket
 import threading
+
+from logger import *
 from protocol import *
 
 from PySide6.QtWidgets import QApplication
@@ -18,14 +20,20 @@ class Session:
         self.address = address
 
 class Server:
-    def __init__(self):
+    def __init__(self, log):
         self.sock = None
         self.running = False  # Server must be turned on manually (DO NOT CHANGE)
         self.address = ("0.0.0.0", 9999) # ip and port
+
+        self.log = log
+        self.src = "SERVER"
+
         self.sessions = {}
 
         self.state = "idle"
         self.pending_ip = None
+
+
 
     def start(self):
         if self.running:
@@ -36,11 +44,16 @@ class Server:
                 sock.bind(self.address)
             except OSError as e:
                 sock.close()
-                return f"Can not bind to {self.address[0]}:{self.address[1]} | Error: {e}"
+                self.log.log("SYSTEM", "ERROR", self.src, f"Can not bind {self.address[0]}:{self.address[1]}: {e}")
+                return f"Can not bind {self.address[0]}:{self.address[1]}: {e}"
+
             self.sock = sock
             self.running = True
+            self.log.log("SYSTEM", "INFO", self.src, f"Server listening on {self.address[0]}:{self.address[1]}")
             threading.Thread(target=self.receive_loop, daemon=True).start()
             return "Server started successfully."
+
+
 
     def stop(self):
         if not self.running:
@@ -49,6 +62,7 @@ class Server:
             self.sock.close()
             self.sock = None
             self.running = False
+            self.log.log("SYSTEM", "INFO", self.src, "Server stopped")
             return "Server stopped successfully."
 
 
@@ -68,13 +82,16 @@ class Server:
         try:
             message = json.loads(raw.decode())
         except ValueError:
+            self.log.log("SYSTEM", "WARNING", self.src, f"Malformed message from {who}")
             return
 
-        print(message, who)
+        self.log.log("MESSAGE", "INFO", self.src, f"RECV {json.dumps(message)} from {who}")
         message_type = message["type"]
 
         if message_type == REGISTER:
             self.on_register(message, addr)
+        elif message_type == DATA:
+            self.on_data(message, addr)
         else:
             print(f"Unknown message type: {message_type}")
 
@@ -83,17 +100,25 @@ class Server:
         sensor_id = message["sensor_id"]
         token = secrets.token_hex(8)
         self.sessions[(sensor_type, sensor_id)] = Session(sensor_type, sensor_id, token, addr)
-        print(f"Sensor {sensor_type}:{sensor_id} registered successfully, token={token}")
+        self.log.log("SYSTEM", "INFO", self.src,
+                     f"Sensor {sensor_type}:{sensor_id} registered successfully, token={token}")
 
-        self.send({"type": REGISTER_ACK, "sensor_type": sensor_type, "sensor_id": sensor_id, "token": token}, addr)
+        self.send({"type": REGISTER_ACK, "sensor_type": sensor_type,
+                   "sensor_id": sensor_id, "token": token}, addr)
+
+    def on_data(self, message, addr):
+        self.log.log("SYSTEM", "INFO", self.src, f"DATA from {addr} {message['data']}")
 
     def send(self, message, addr):
         json_msg = json.dumps(message)
         try:
             self.sock.sendto(json_msg.encode(), addr)
         except OSError as e:
+            self.log.log("SYSTEM", "ERROR", self.src,
+                         f"Send to {addr[0]}:{addr[1]} failed: {e}")
             return
-        print(f"Sent message: {json_msg}")
+        self.log.log("MESSAGE", "INFO", self.src,
+                     f"SENT {json.dumps(message)} to {addr[0]}:{addr[1]}")
 
     def handle_command(self, command):
 
@@ -146,7 +171,8 @@ class Server:
 
 def main():
     app = QApplication([])
-    server = Server()
+    log = Logger("./server.log")
+    server = Server(log)
     terminal = Terminal(server, "SERVER")
     terminal.show()
     app.exec()
