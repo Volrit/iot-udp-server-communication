@@ -23,3 +23,7 @@ SENSORS = {
         "air_quality_index": ("int", 0, 500),
     }
 }
+
+REGISTER = "REGISTER"
+REGISTER_ACK = "REGISTER_ACK"
+DATA = "DATA"

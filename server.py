@@ -1,16 +1,28 @@
+import json
+import secrets
 import socket
 import threading
+from protocol import *
 
 from PySide6.QtWidgets import QApplication
 
 import validation
 from terminal import Terminal
 
+
+class Session:
+    def __init__(self, sensor_type, sensor_id, token, address):
+        self.sensor_type = sensor_type
+        self.sensor_id = sensor_id
+        self.token = token
+        self.address = address
+
 class Server:
     def __init__(self):
         self.sock = None
         self.running = False  # Server must be turned on manually (DO NOT CHANGE)
         self.address = ("0.0.0.0", 9999) # ip and port
+        self.sessions = {}
 
         self.state = "idle"
         self.pending_ip = None
@@ -43,13 +55,45 @@ class Server:
     def receive_loop(self):
         while self.running:
             try:
-                data, addr = self.sock.recvfrom(1024)
-            except ConnectionResetError: # Needed to work correctly on Windows
-                continue
+                raw, addr = self.sock.recvfrom(4096)
             except OSError:
                 break
-            if data:
-                print(f"Received {data.decode()}")
+            except ConnectionResetError: # Needed to work correctly on Windows
+                continue
+
+            self.handle(raw, addr)
+
+    def handle(self, raw, addr):
+        who = f"{addr[0]}:{addr[1]}"
+        try:
+            message = json.loads(raw.decode())
+        except ValueError:
+            return
+
+        print(message, who)
+        message_type = message["type"]
+
+        if message_type == REGISTER:
+            self.on_register(message, addr)
+        else:
+            print(f"Unknown message type: {message_type}")
+
+    def on_register(self, message, addr):
+        sensor_type = message["sensor_type"]
+        sensor_id = message["sensor_id"]
+        token = secrets.token_hex(8)
+        self.sessions[(sensor_type, sensor_id)] = Session(sensor_type, sensor_id, token, addr)
+        print(f"Sensor {sensor_type}:{sensor_id} registered successfully, token={token}")
+
+        self.send({"type": REGISTER_ACK, "sensor_type": sensor_type, "sensor_id": sensor_id, "token": token}, addr)
+
+    def send(self, message, addr):
+        json_msg = json.dumps(message)
+        try:
+            self.sock.sendto(json_msg.encode(), addr)
+        except OSError as e:
+            return
+        print(f"Sent message: {json_msg}")
 
     def handle_command(self, command):
 

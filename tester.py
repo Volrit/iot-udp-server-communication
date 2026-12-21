@@ -17,8 +17,41 @@ class Sensor:
         self.sensor_type = sensor_type
         self.sensor_id = sensor_id
         self.server = server
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket = None
         self.sending = True # True by default
+        self.thread = None
+
+        # Registration
+        self.token = None
+        self.registered = False
+
+
+    def register(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("0.0.0.0", 0))
+        self.socket.settimeout(15)
+
+        message = {"type": REGISTER, "sensor_type": self.sensor_type, "sensor_id": self.sensor_id}
+        json_msg = json.dumps(message)
+
+        try:
+            self.socket.sendto(json_msg.encode(), self.server)
+            raw, addr = self.socket.recvfrom(4096)
+            reply = json.loads(raw.decode())
+            print(reply)
+        except (OSError, ValueError) as e:
+            self.socket.close()
+            return f"Registration failed: {e}"
+
+        if reply["type"] != REGISTER_ACK:
+            self.socket.close()
+            return "Registration failed. Unexpected reply."
+
+        self.token = reply["token"]
+        self.registered = True
+        self.thread = threading.Thread(target=self.sending_loop, daemon=True)
+        self.thread.start()
+        return "Registration successful."
 
     def sending_loop(self):
         while self.sending:
@@ -29,9 +62,8 @@ class Sensor:
 
     def send_data(self):
         while True:
-            message = {"sensor_type": self.sensor_type,
-                   "sensor_id": self.sensor_id,
-                   "data": self.generate_data()}
+            message = {"type": DATA, "token": self.token, "sensor_type": self.sensor_type,
+                        "sensor_id": self.sensor_id, "data": self.generate_data()}
             json_msg = json.dumps(message)
             self.socket.sendto(json_msg.encode(), self.server)
             sleep(5)
@@ -98,21 +130,16 @@ class Tester:
             return "Enter sensor id:"
 
         elif self.state == "waiting_for_sensor_id":
+            pending_sensor_id = command
 
-            sensor = Sensor(self.pending_sensor_type, command, self.server_addr)
-            self.sensors.append(sensor)
-            threading.Thread(target=sensor.sending_loop, daemon=True).start()
-
+            sensor = Sensor(self.pending_sensor_type, pending_sensor_id, self.server_addr)
+            reg_result = sensor.register()
+            if sensor.registered:
+                self.sensors.append(sensor)
             self.state = "idle"
             self.pending_sensor_type = None
 
-            return (
-                f"Sensor registered successfully.\n"
-                f"Type: {sensor.sensor_type}\n"
-                f"ID: {sensor.sensor_id}\n"
-                f"Destination: {sensor.server[0]}:{sensor.server[1]}"
-            )
-
+            return reg_result
         return "Invalid command."
 
 
