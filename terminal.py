@@ -66,7 +66,8 @@ class Terminal(QWidget):
         self.output.appendPlainText(f"{self.name} > {command}")
 
         response = self.command_handler.handle_command(command)
-        self.output.appendPlainText(response)
+        if response:
+            self.output.appendPlainText(response)
         self.refresh_status()
 
 
@@ -85,3 +86,8 @@ class Terminal(QWidget):
     def refresh_status(self):
         for label, value in zip(self.status_labels, self.command_handler.get_status()):
             label.setText(value)
+
+
+    def write_output(self, text):
+        self.output.appendPlainText(text)
+        self.refresh_status()

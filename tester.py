@@ -14,7 +14,8 @@ from terminal import Terminal
 
 
 class Sensor:
-    def __init__(self, sensor_type, sensor_id, server, log):
+    def __init__(self, sensor_type, sensor_id, server, log, terminal):
+        self.terminal = terminal
         self.log = log
         self.src = f"TESTER:{sensor_type}:{sensor_id}"
         self.sensor_type = sensor_type
@@ -46,7 +47,8 @@ class Sensor:
             self.log.log("SYSTEM", "DEBUG", self.src, f"REGISTER_FAILED {e}")
             self.socket.close()
             self.socket = None
-            return f"Sensor registration failed: {e}"
+            self.terminal.write_output("Sensor registration failed")
+            return False
 
         self.log.log("MESSAGE", "INFO", self.src,
                         f"RECV {json.dumps(reply)} from {addr[0]}:{addr[1]}")
@@ -55,14 +57,16 @@ class Sensor:
             self.log.log("SYSTEM", "DEBUG", self.src, "REGISTER_FAILED Unexpected reply")
             self.socket.close()
             self.socket = None
-            return "Registration failed. Unexpected reply."
+            self.terminal.write_output("Sensor registration failed. Unexpected reply.")
+            return False
 
         self.token = reply["token"]
         self.registered = True
         self.thread = threading.Thread(target=self.sending_loop, daemon=True)
         self.thread.start()
         self.log.log("SYSTEM", "DEBUG", self.src, f"REGISTER_OK token={self.token}")
-        return "Registration successful."
+        self.terminal.write_output("Registration successful.")
+        return True
 
     def sending_loop(self):
         while self.sending:
@@ -94,10 +98,23 @@ class Tester:
     sensors = []
 
     def __init__(self, log):
+        self.terminal = None
         self.state = "idle"
         self.pending_ip = None
         self.pending_sensor_type = None
         self.log = log
+
+    def add(self, sensor_type, sensor_id):
+        for sensor in self.sensors:
+            if sensor.sensor_type == sensor_type and sensor.sensor_id == sensor_id:
+                self.log.log("SYSTEM", "ERROR", f"TESTER:{sensor_type}:{sensor_id}",
+                                "Failed attempt of sensor registration - Sensor already exists")
+                self.terminal.write_output("Sensor already registered.")
+                return
+        sensor = Sensor(sensor_type, sensor_id, self.server_addr, self.log, self.terminal)
+        if sensor.register():
+            self.sensors.append(sensor)
+
 
     def handle_command(self, command):
 
@@ -145,14 +162,11 @@ class Tester:
         elif self.state == "waiting_for_sensor_id":
             pending_sensor_id = command
 
-            sensor = Sensor(self.pending_sensor_type, pending_sensor_id, self.server_addr, self.log)
-            reg_result = sensor.register()
-            if sensor.registered:
-                self.sensors.append(sensor)
+            self.add(self.pending_sensor_type, pending_sensor_id)
             self.state = "idle"
             self.pending_sensor_type = None
 
-            return reg_result
+            return None
         return "Invalid command."
 
 
@@ -163,11 +177,15 @@ class Tester:
             f"Registered sensors: {len(self.sensors)}"
         ]
 
+    def set_terminal(self, terminal):
+        self.terminal = terminal
+
 def main():
     app = QApplication([])
     log = Logger("./tester.log")
     tester = Tester(log)
     terminal = Terminal(tester, "TESTER")
+    tester.set_terminal(terminal)
     terminal.show()
     app.exec()
 
