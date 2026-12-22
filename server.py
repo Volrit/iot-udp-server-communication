@@ -21,6 +21,7 @@ class Session:
 
 class Server:
     def __init__(self, log):
+        self.terminal = None
         self.sock = None
         self.running = False  # Server must be turned on manually (DO NOT CHANGE)
         self.address = ("0.0.0.0", 9999) # ip and port
@@ -160,6 +161,10 @@ class Server:
         elif command == "stop":
             return self.stop()
 
+        elif command == "manual":
+            self.print_manual()
+            return None
+
         return "Invalid command."
 
     def get_status(self):
@@ -169,11 +174,26 @@ class Server:
             f"Console logging: OFF" # future implementation
         ]
 
+    def print_manual(self):
+        self.terminal.write_output(
+            "Available server commands:\n"
+            "  configure - Set the server's IP address and port\n"
+            "  start - Start the server\n"
+            "  stop - Stop the server\n"
+            "  manual - Display this help message")
+
+    def set_terminal(self, terminal):
+        self.terminal = terminal
+
 def main():
     app = QApplication([])
     log = Logger("./server.log")
     server = Server(log)
     terminal = Terminal(server, "SERVER")
+
+    server.set_terminal(terminal)
+    server.print_manual()
+
     terminal.show()
     app.exec()
 

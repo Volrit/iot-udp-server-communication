@@ -157,16 +157,23 @@ class Tester:
 
             self.pending_sensor_type = command
             self.state = "waiting_for_sensor_id"
-            return "Enter sensor id:"
+            return "Enter a sensor ID (00–99, exactly 2 digits):"
 
         elif self.state == "waiting_for_sensor_id":
-            pending_sensor_id = command
+            if not ((len(command) == 2) and (command[0:].isdigit())):
+                return "Invalid sensor ID. Try again:"
 
-            self.add(self.pending_sensor_type, pending_sensor_id)
+            sensor_id = self.pending_sensor_type[0] + "-" + command
+
+            self.add(self.pending_sensor_type, sensor_id)
             self.state = "idle"
             self.pending_sensor_type = None
-
             return None
+
+        elif command == "manual":
+            self.print_manual()
+            return None
+
         return "Invalid command."
 
 
@@ -177,6 +184,13 @@ class Tester:
             f"Registered sensors: {len(self.sensors)}"
         ]
 
+    def print_manual(self):
+        self.terminal.write_output(
+            "Available IoT tester commands:\n"
+            "  configure - Set the target server's IP address and port\n"
+            "  reg_one - Register a single sensor with the server\n"
+            "  manual - Display this help message")
+
     def set_terminal(self, terminal):
         self.terminal = terminal
 
@@ -185,7 +199,10 @@ def main():
     log = Logger("./tester.log")
     tester = Tester(log)
     terminal = Terminal(tester, "TESTER")
+
     tester.set_terminal(terminal)
+    tester.print_manual()
+
     terminal.show()
     app.exec()
 
