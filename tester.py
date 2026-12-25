@@ -15,6 +15,7 @@ from terminal import Terminal
 
 class Sensor:
     def __init__(self, sensor_type, sensor_id, server, log, terminal):
+        self.seq = 0
         self.terminal = terminal
         self.log = log
         self.src = f"TESTER:{sensor_type}:{sensor_id}"
@@ -76,13 +77,21 @@ class Sensor:
                 continue
             sleep(10)
 
-    def send_data(self):
-            message = {"type": DATA, "token": self.token, "sensor_type": self.sensor_type,
-                        "sensor_id": self.sensor_id, "data": self.generate_data()}
-            json_msg = json.dumps(message)
-            self.socket.sendto(json_msg.encode(), self.server)
-            self.log.log("MESSAGE", "INFO", self.src,
-                            f"SENT {json.dumps(message)}")
+    def send_data(self, data=None):
+        if data is None:
+            data = self.generate_data()
+
+        self.seq = (self.seq + 1) % 256
+        message = {"type": DATA,
+                    "sensor_type": self.sensor_type,
+                    "sensor_id": self.sensor_id,
+                    "seq": self.seq,
+                    "token": self.token,
+                    "data": data}
+
+        json_msg = json.dumps(message)
+        self.socket.sendto(json_msg.encode(), self.server)
+        self.log.log("MESSAGE", "INFO", self.src, f"SENT {json.dumps(message)}")
 
     def generate_data(self):
         values = {}
@@ -104,6 +113,19 @@ class Tester:
         self.pending_sensor_type = None
         self.log = log
 
+        self.active_generator = None
+
+    def continue_input(self, command=None):
+        try:
+            if command is None:
+                return next(self.active_generator)
+
+            return self.active_generator.send(command)
+
+        except StopIteration as result:
+            self.active_generator = None
+            return result.value
+
     def add(self, sensor_type, sensor_id):
         for sensor in self.sensors:
             if sensor.sensor_type == sensor_type and sensor.sensor_id == sensor_id:
@@ -115,8 +137,51 @@ class Tester:
         if sensor.register():
             self.sensors.append(sensor)
 
+    def set_custom(self):
+        ids = [s.sensor_id for s in self.sensors]
+
+        while True:
+            sensor_id = yield f"Enter sensor ID ({', '.join(ids)}):"
+            sensor = self.find(sensor_id)
+
+            if sensor is not None:
+                break
+
+            self.terminal.write_output("Invalid sensor ID.")
+
+        data = {}
+
+        for name, (var_type, low, high) in SENSORS[sensor.sensor_type].items():
+            while True:
+                value = yield f"Enter {name} ({low} - {high}):"
+
+                try:
+                    value = int(value) if var_type == "int" else float(value)
+                except ValueError:
+                    self.terminal.write_output("Invalid number.")
+                    continue
+
+                if not low <= value <= high:
+                    self.terminal.write_output("Value out of range.")
+                    continue
+
+                data[name] = value
+                break
+
+        sensor.send_data(data)
+        return "Custom data sent successfully."
+
+
+    def find(self, sensor_id):
+        for sensor in self.sensors:
+            if sensor.sensor_id == sensor_id:
+                return sensor
+        return None
 
     def handle_command(self, command):
+
+        if self.active_generator is not None:
+            return self.continue_input(command)
 
         if command == "configure" and self.state == "idle":
             self.state = "waiting_for_ip"
@@ -174,6 +239,13 @@ class Tester:
             self.print_manual()
             return None
 
+        elif command == "custom":
+            if not self.sensors:
+                return "You have to register at least one sensor to send custom data."
+
+            self.active_generator = self.set_custom()
+            return self.continue_input()
+
         return "Invalid command."
 
 
@@ -189,7 +261,8 @@ class Tester:
             "Available IoT tester commands:\n"
             "  configure - Set the target server's IP address and port\n"
             "  reg_one - Register a single sensor with the server\n"
-            "  manual - Display this help message")
+            "  manual - Display this help message\n"
+            "  custom - Send custom sensor data")
 
     def set_terminal(self, terminal):
         self.terminal = terminal

@@ -107,8 +107,24 @@ class Server:
         self.send({"type": REGISTER_ACK, "sensor_type": sensor_type,
                    "sensor_id": sensor_id, "token": token}, addr)
 
+
+    def find_session(self, token):
+        for session in self.sessions.values():
+            if session.token == token:
+                return session
+        return None
+
+
     def on_data(self, message, addr):
+        session = self.find_session(message["token"])
+        if not session:
+            self.log.log("SYSTEM", "WARNING", self.src,
+                         f"REJECT DATA from {addr[0]}:{addr[1]} invalid token={message['token']}")
+            self.send({"type": REJECT, "seq": message["seq"]}, addr)
+            return
+
         self.log.log("SYSTEM", "INFO", self.src, f"DATA from {addr} {message['data']}")
+        self.send({"type": ACK, "seq": message["seq"], "token": message["token"]}, addr)
 
     def send(self, message, addr):
         json_msg = json.dumps(message)
